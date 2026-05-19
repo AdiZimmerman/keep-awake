@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# keep-awake — keep the Mac awake with the lid closed until told to stop.
+# Usage:
+#   keep-awake on       enable: disable lid-sleep + start caffeinate
+#   keep-awake off      disable both
+#   keep-awake status   show current state
+
+set -e
+
+sleep_disabled() { pmset -g | awk '/SleepDisabled/{print $2}'; }
+caffeinate_pids() { pgrep -fx "caffeinate -dimsu" || true; }
+
+case "${1:-status}" in
+  on)
+    [[ $(sleep_disabled) == 1 ]] || sudo pmset -b disablesleep 1
+    if [[ -n $(caffeinate_pids) ]]; then
+      echo "already awake"
+    else
+      nohup caffeinate -dimsu >/dev/null 2>&1 &
+      disown
+      echo "awake until 'keep-awake off'"
+    fi
+    ;;
+  off)
+    pids=$(caffeinate_pids)
+    if [[ -n $pids ]]; then
+      kill $pids && echo "stopped caffeinate"
+    fi
+    [[ $(sleep_disabled) == 0 ]] || sudo pmset -b disablesleep 0
+    echo "normal sleep restored"
+    ;;
+  status)
+    echo "SleepDisabled: $(sleep_disabled)"
+    pids=$(caffeinate_pids)
+    if [[ -n $pids ]]; then
+      ps -p "$(echo "$pids" | tr '\n' ',' | sed 's/,$//')" -o pid=,etime=,command=
+    else
+      echo "(no keep-awake caffeinate running)"
+    fi
+    ;;
+  *)
+    echo "usage: $(basename "$0") {on | off | status}" >&2
+    exit 2
+    ;;
+esac
